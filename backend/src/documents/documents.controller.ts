@@ -20,6 +20,7 @@ import {
 } from '@nestjs/swagger';
 
 import { FileInterceptor } from '@nestjs/platform-express';
+import { resolve } from 'path';
 
 import { DocumentsService } from './documents.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -56,7 +57,7 @@ export class DocumentsController {
   @Roles('FACULTY', 'ADMIN')
   @UseInterceptors(
     FileInterceptor('file', {
-      dest: './uploads',
+      dest: resolve(process.env.UPLOAD_DIR || './uploads'),
       limits: { fileSize: maxUploadSizeBytes },
       fileFilter: (_request, file, callback) => {
         if (file.mimetype !== 'application/pdf') {

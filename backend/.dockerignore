@@ -1,0 +1,15 @@
+node_modules
+dist
+coverage
+.tools
+.git
+.vercel
+.env
+.env.*
+!.env.example
+uploads
+*.log
+*.traineddata
+*.tsbuildinfo
+.agents
+.codex

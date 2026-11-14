@@ -3,9 +3,16 @@
   "version": "1.0.0",
   "description": "Backend service for Academix AI Academic Assistant",
   "scripts": {
+    "prisma:generate": "prisma generate",
+    "predb:seed": "npm run prisma:generate",
+    "db:seed": "prisma db seed",
+    "verify:demo": "ts-node prisma/verify-demo.ts",
     "start": "node dist/main.js",
+    "prestart:dev": "npm run prisma:generate",
     "start:dev": "nest start --watch",
+    "prebuild": "npm run prisma:generate",
     "build": "nest build",
+    "pretest": "npm run prisma:generate",
     "test": "jest --runInBand"
   },
   "dependencies": {

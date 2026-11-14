@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, HttpException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import * as fs from 'fs';
 import * as path from 'path';
 import { execFile } from 'child_process';
@@ -6,113 +6,70 @@ import { promisify } from 'util';
 import { createWorker } from 'tesseract.js';
 
 const execFileAsync = promisify(execFile);
+const commandOptions = { timeout: 60000, maxBuffer: 20 * 1024 * 1024, windowsHide: true };
 
 @Injectable()
 export class TextExtractionService {
+  private executable(name: string): string {
+    const binDirectory = process.env.POPPLER_BIN_PATH?.trim();
+    const filename = process.platform === 'win32' ? `${name}.exe` : name;
+    return binDirectory ? path.join(path.resolve(binDirectory), filename) : name;
+  }
+
   async extractText(filePath: string): Promise<string> {
-    const tempDir = path.join(
-      path.dirname(filePath),
-      `ocr-${Date.now()}`,
-    );
-
-    fs.mkdirSync(tempDir, { recursive: true });
-
+    const absolutePath = path.resolve(filePath);
+    let tempDir: string | undefined;
     try {
-      console.log('========== PDF TEXT EXTRACTION ==========');
-
-      // --------------------------------------------------
-      // STEP 1: Try Poppler's pdftotext
-      // --------------------------------------------------
-
       try {
-        const { stdout } = await execFileAsync('pdftotext', [
-          '-layout',
-          filePath,
-          '-',
-        ]);
-
-        const text = stdout.trim();
-
-        console.log('Extracted text length:', text.length);
-
-        if (text.length > 50) {
-          console.log('Useful PDF text found.');
-          console.log('========================================');
-
-          return text;
-        }
-
-        console.log('No useful text found. Starting OCR...');
+        const { stdout } = await execFileAsync(this.executable('pdftotext'), [
+          '-layout', absolutePath, '-',
+        ], commandOptions);
+        // Short text PDFs are valid too; OCR is needed only for image-only PDFs.
+        if (stdout.trim()) return stdout.trim();
       } catch (error) {
-        console.log('pdftotext failed. Starting OCR...');
-      }
-
-      // --------------------------------------------------
-      // STEP 2: Convert PDF pages to PNG using Poppler
-      // --------------------------------------------------
-
-      const outputPrefix = path.join(tempDir, 'page');
-
-      await execFileAsync('pdftoppm', [
-        '-png',
-        '-r',
-        '200',
-        filePath,
-        outputPrefix,
-      ]);
-
-      const imageFiles = fs
-        .readdirSync(tempDir)
-        .filter((file) => file.endsWith('.png'))
-        .sort();
-
-      console.log(`PDF pages converted to ${imageFiles.length} PNG image(s).`);
-
-      if (imageFiles.length === 0) {
-        throw new Error('No PNG images were generated from the PDF.');
-      }
-
-      // --------------------------------------------------
-      // STEP 3: OCR using Tesseract
-      // --------------------------------------------------
-
-      const worker = await createWorker('eng');
-
-      let ocrText = '';
-
-      try {
-        for (let i = 0; i < imageFiles.length; i++) {
-          const imagePath = path.join(tempDir, imageFiles[i]);
-
-          console.log(
-            `Running OCR on page ${i + 1}/${imageFiles.length}...`,
-          );
-
-          const result = await worker.recognize(imagePath);
-
-          ocrText += `\n\n--- PAGE ${i + 1} ---\n\n`;
-          ocrText += result.data.text;
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          throw new ServiceUnavailableException('PDF processing tools are unavailable. Install Poppler and configure POPPLER_BIN_PATH, then restart the backend.');
         }
+        throw new BadRequestException('This PDF could not be read. Check that it is valid and not password-protected.');
+      }
+
+      tempDir = fs.mkdtempSync(path.join(path.dirname(absolutePath), 'ocr-'));
+      try {
+        await execFileAsync(this.executable('pdftoppm'), [
+          '-png', '-r', '200', absolutePath, path.join(tempDir, 'page'),
+        ], commandOptions);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+          throw new ServiceUnavailableException('Scanned PDF processing requires Poppler pdftoppm. Configure POPPLER_BIN_PATH, then restart the backend.');
+        }
+        throw new BadRequestException('The PDF pages could not be read for text recognition.');
+      }
+
+      const imageFiles = fs.readdirSync(tempDir)
+        .filter((file) => file.endsWith('.png'))
+        .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+      if (!imageFiles.length) throw new BadRequestException('This PDF contains no readable pages.');
+
+      const langPath = process.env.TESSERACT_LANG_PATH?.trim();
+      const worker = await createWorker('eng', undefined, langPath
+        ? { langPath, gzip: false, cacheMethod: 'none' }
+        : undefined);
+      try {
+        const pages: string[] = [];
+        for (const imageFile of imageFiles) {
+          const result = await worker.recognize(path.join(tempDir, imageFile));
+          if (result.data.text.trim()) pages.push(result.data.text.trim());
+        }
+        return pages.join('\n\n');
       } finally {
         await worker.terminate();
       }
-
-      console.log('========== OCR RESULT ==========');
-      console.log(ocrText);
-      console.log('=================================');
-
-      return ocrText.trim();
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw new ServiceUnavailableException('PDF text recognition is unavailable. Check the backend OCR setup and try again.');
     } finally {
-      // --------------------------------------------------
-      // STEP 4: Delete temporary PNG files
-      // --------------------------------------------------
-
-      if (fs.existsSync(tempDir)) {
-        fs.rmSync(tempDir, {
-          recursive: true,
-          force: true,
-        });
-      }
+      // mkdtemp creates this directory directly beside the uploaded file.
+      if (tempDir) fs.rmSync(tempDir, { recursive: true, force: true });
     }
   }
 }

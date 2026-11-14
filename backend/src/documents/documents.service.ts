@@ -58,67 +58,42 @@ export class DocumentsService {
     if (!file) {
       throw new BadRequestException('A PDF file is required');
     }
-    // 1. Extract text from PDF
-    const extractedText =
-  file.mimetype === 'application/pdf'
-    ? await this.textExtractionService.extractText(file.path)
-    : null;
+    try {
+      const extractedText = file.mimetype === 'application/pdf'
+        ? await this.textExtractionService.extractText(file.path)
+        : null;
 
-    if (!extractedText?.trim()) {
-      await fs.unlink(file.path).catch(() => undefined);
-      throw new BadRequestException('No readable text could be extracted from this PDF');
-    }
+      if (!extractedText?.trim()) {
+        throw new BadRequestException('No readable text could be extracted from this PDF');
+      }
+      const chunks = this.chunkingService.createChunks(extractedText);
 
-    // 2. Create chunks
-    const chunks = extractedText
-      ? this.chunkingService.createChunks(extractedText)
-      : [];
+      // Finish external API work before persisting anything to the database.
+      const indexedChunks: Array<{ content: string; chunkIndex: number; embedding: number[] }> = [];
+      for (let i = 0; i < chunks.length; i++) {
+        const embedding = await this.embeddingService.generateEmbedding(chunks[i]);
+        indexedChunks.push({ content: chunks[i], chunkIndex: i, embedding });
+      }
 
-    console.log('Total chunks:', chunks.length);
-
-    // 3. Save document
-    const document = await this.prisma.document.create({
-      data: {
-        title: file.originalname,
-        filename: file.filename,
-        path: file.path,
-        mimetype: file.mimetype,
-        size: file.size,
-        extractedText,
-      },
-    });
-
-    // 4. Generate embeddings and save chunks
-    for (let i = 0; i < chunks.length; i++) {
-      console.log(`Generating embedding for chunk ${i + 1}/${chunks.length}`);
-
-      const embedding =
-        await this.embeddingService.generateEmbedding(chunks[i]);
-
-      await this.prisma.documentChunk.create({
+      // Nested creation is atomic: documents are listed only when fully indexed.
+      const savedDocument = await this.prisma.document.create({
         data: {
-          content: chunks[i],
-          chunkIndex: i,
-          embedding,
-          documentId: document.id,
+          title: file.originalname,
+          filename: file.filename,
+          path: file.path,
+          mimetype: file.mimetype,
+          size: file.size,
+          extractedText,
+          chunks: { create: indexedChunks },
         },
+        include: { chunks: true },
       });
+
+      return { message: 'Document uploaded successfully', document: savedDocument };
+    } catch (error) {
+      await fs.unlink(file.path).catch(() => undefined);
+      throw error;
     }
-
-    // 5. Get document with chunks
-    const savedDocument = await this.prisma.document.findUnique({
-      where: {
-        id: document.id,
-      },
-      include: {
-        chunks: true,
-      },
-    });
-
-    return {
-      message: 'Document uploaded successfully',
-      document: savedDocument,
-    };
   }
 
   async deleteDocument(id: string) {

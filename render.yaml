@@ -1,0 +1,37 @@
+# Paid compute and storage: review the current Render estimate before applying.
+services:
+  - type: web
+    name: academix-api
+    runtime: docker
+    region: singapore
+    plan: starter
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    disk:
+      name: academix-uploads
+      mountPath: /app/uploads
+      sizeGB: 1
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: academix-db
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: FRONTEND_URLS
+        sync: false
+      - key: MAX_UPLOAD_SIZE_MB
+        value: "50"
+
+databases:
+  - name: academix-db
+    region: singapore
+    plan: basic-256mb
+    diskSizeGB: 5
+    databaseName: academix
+    user: academix
+    ipAllowList: []
