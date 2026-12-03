@@ -7,12 +7,27 @@ import { config } from 'dotenv';
 const environmentFile = process.env.ENV_FILE ?? '.env';
 const environmentPath = resolve(process.cwd(), environmentFile);
 
-if (!existsSync(environmentPath)) {
-  throw new Error(`Environment file not found: ${environmentPath}`);
+if (existsSync(environmentPath)) {
+  const result = config({ path: environmentPath });
+
+  if (result.error) {
+    throw result.error;
+  }
 }
 
-const result = config({ path: environmentPath });
+const requiredEnvironmentVariables = [
+  'DATABASE_URL',
+  'JWT_SECRET',
+  'GEMINI_API_KEY',
+  'FRONTEND_URLS',
+];
 
-if (result.error) {
-  throw result.error;
+const missingEnvironmentVariables = requiredEnvironmentVariables.filter(
+  (name) => !process.env[name]?.trim(),
+);
+
+if (missingEnvironmentVariables.length > 0) {
+  throw new Error(
+    `Missing required environment variable(s): ${missingEnvironmentVariables.join(', ')}`,
+  );
 }

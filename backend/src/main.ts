@@ -8,7 +8,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
 
-  const frontendOrigins = (process.env.FRONTEND_URLS ?? 'http://localhost:5173,http://127.0.0.1:5173')
+  const frontendOrigins = process.env.FRONTEND_URLS!
     .split(',')
     .map((origin) => origin.trim())
     .filter(Boolean);

@@ -2,9 +2,14 @@ import axios, { AxiosError } from 'axios';
 import type { ChatReply, Conversation, DocumentRecord, Role, User } from '../types';
 
 const TOKEN_KEY = 'academix_access_token';
+const apiBaseUrl = import.meta.env.VITE_API_BASE_URL?.trim();
+
+if (!apiBaseUrl) {
+  throw new Error('VITE_API_BASE_URL must be configured before starting the frontend.');
+}
 
 export const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || 'http://localhost:3000',
+  baseURL: apiBaseUrl.replace(/\/$/, ''),
   headers: { Accept: 'application/json' },
 });
 

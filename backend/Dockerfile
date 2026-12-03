@@ -9,7 +9,9 @@ COPY package.json package-lock.json ./
 # Prisma migrations and the optional demo seed need the existing CLI tools.
 RUN npm ci --include=dev
 COPY . .
-RUN npm run build && mkdir -p /app/uploads
+# Prisma client generation only needs a syntactically valid datasource URL at
+# image-build time; migrations use the real DATABASE_URL at container startup.
+RUN DATABASE_URL=postgresql://postgres:build-only@127.0.0.1:5432/academix npm run build && mkdir -p /app/uploads
 
 ENV NODE_ENV=production \
     POPPLER_BIN_PATH=/usr/bin \
