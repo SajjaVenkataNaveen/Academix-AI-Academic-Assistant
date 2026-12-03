@@ -1,3 +1,5 @@
+/// <reference types="multer" />
+
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { promises as fs } from 'fs';
 import { PrismaService } from '../prisma.service';

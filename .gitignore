@@ -146,3 +146,4 @@ vite.config.ts.timestamp-*
 uploads/
 *.traineddata
 .vercel/
+backend/.env.example

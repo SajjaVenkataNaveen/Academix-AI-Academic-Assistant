@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { PrismaService } from '../prisma.service';
 import { AiService } from '../ai/ai.service';
 import { EmbeddingService } from '../documents/embedding.service';
@@ -324,9 +324,6 @@ ${content}
 `;
 
   // 10. Send prompt to Gemini
-  const aiResponse =
-    await this.aiService.generateResponse(prompt);
-
   const sources = relevantChunks.map((chunk) => ({
     documentId: chunk.document.id,
     documentTitle: chunk.document.title,
@@ -335,13 +332,29 @@ ${content}
     similarity: chunk.similarity,
   }));
 
+  let aiResponse: string;
+  let responseSources = sources;
+
+  try {
+    aiResponse = await this.aiService.generateResponse(prompt);
+  } catch (error) {
+    if (!(error instanceof ServiceUnavailableException)) {
+      throw error;
+    }
+
+    // The user's question is already saved. Return a durable, helpful response
+    // instead of leaving the conversation with an unexplained failed message.
+    aiResponse = 'I found relevant information in this document, but the AI service is temporarily busy. Please send your question again in a moment.';
+    responseSources = [];
+  }
+
   // 11. Save Gemini's response and the references used to produce it
   const aiMessage = await this.prisma.message.create({
     data: {
       content: aiResponse,
       sender: 'AI',
       conversationId,
-      sources,
+      sources: responseSources,
     },
   });
 
@@ -349,7 +362,7 @@ ${content}
   return {
     userMessage,
     aiMessage,
-    sources,
+    sources: responseSources,
   };
 }
 }

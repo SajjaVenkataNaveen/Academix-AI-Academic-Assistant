@@ -1,3 +1,5 @@
+/// <reference types="multer" />
+
 import { Test, TestingModule } from '@nestjs/testing';
 import { DocumentsService } from './documents.service';
 import { PrismaService } from '../prisma.service';
