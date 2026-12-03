@@ -20,8 +20,13 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
         working-directory: backend
-      - run: npm run build
+      -       - run: npm run build
         working-directory: backend
+
+      - name: Create test environment file
+        run: cp .env.example .env
+        working-directory: backend
+
       - run: npm test
         working-directory: backend
       - name: Build deployment image
