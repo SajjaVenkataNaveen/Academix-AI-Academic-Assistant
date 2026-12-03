@@ -20,13 +20,26 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
         working-directory: backend
-      -       - run: npm run build
-        working-directory: backend
-
       - name: Create test environment file
-        run: cp .env.example .env
+        run: |
+          cat > .env <<'EOF'
+          DATABASE_URL="postgresql://postgres:ci-only-password@127.0.0.1:5432/academix?schema=public"
+          JWT_SECRET="ci-only-jwt-secret-not-for-production"
+          GEMINI_API_KEY="ci-only-gemini-key"
+          PORT=3000
+          FRONTEND_URLS="http://localhost:5173,http://127.0.0.1:5173"
+          MAX_UPLOAD_SIZE_MB=50
+          POPPLER_BIN_PATH=
+          UPLOAD_DIR=./uploads
+          TESSERACT_LANG_PATH=
+          DEMO_FACULTY_EMAIL=faculty.ci@academix.local
+          DEMO_FACULTY_PASSWORD=ci-only-faculty-password
+          DEMO_ADMIN_EMAIL=admin.ci@academix.local
+          DEMO_ADMIN_PASSWORD=ci-only-admin-password
+          EOF
         working-directory: backend
-
+      - run: npm run build
+        working-directory: backend
       - run: npm test
         working-directory: backend
       - name: Build deployment image
